@@ -2,7 +2,7 @@
 
 [English](#english) | [తెలుగు](#తెలుగు)
 
-Live site / వెబ్‌సైట్: `https://<your-username>.github.io/compound-interest-calculator/`
+Live site / వెబ్‌సైట్: `[https://<your-username>.github.io/compound-interest-calculator/](https://sivanandareddychinta.github.io/compound-interest-calculator/)`
 
 ---
 
