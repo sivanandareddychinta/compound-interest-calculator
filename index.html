@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Compound Interest Calculator</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0}
+img{max-width:100%}
+[hidden]{display:none!important}
+/* Layout: inputs, then total, then period-by-period statement */
+:root{--bg:#f3f6f4;--card:#fff;--fg:#17231e;--mut:#56685f;--line:#d3ddd7;--acc:#0d6b4f;--on:#fff;--err:#a52a2a}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#101714;--card:#19231f;--fg:#e6eee9;--mut:#9db0a6;--line:#30403a;--acc:#5fc9a3;--on:#08150f;--err:#ff9c94;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#101714;--card:#19231f;--fg:#e6eee9;--mut:#9db0a6;--line:#30403a;--acc:#5fc9a3;--on:#08150f;--err:#ff9c94;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding-block:24px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1{margin:0;font-size:1.6rem}h2{font-size:1.05rem;margin:24px 0 8px}p{color:var(--mut)}
+form{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+label{display:grid;gap:4px;font-weight:600;min-width:0}
+input{font:inherit;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);min-width:0;width:100%;box-sizing:border-box}
+input:focus-visible{outline:2px solid var(--acc)}
+.total{background:var(--acc);color:var(--on);border-radius:8px;padding:16px;margin-top:20px}
+.total b{display:block;font-size:2rem}
+.wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:8px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:9px 12px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+#err{color:var(--err);font-weight:600}
+@media (max-width:480px){form{grid-template-columns:1fr}th,td{padding:8px 4px;font-size:12px}th:first-child,td:first-child{white-space:normal;padding-left:8px}}
+.lang{display:flex;justify-content:flex-end;gap:6px;margin-bottom:12px}
+.lang button{font:inherit;padding:6px 14px;border:1px solid var(--acc);border-radius:6px;background:var(--card);color:var(--fg);cursor:pointer}
+.lang button[aria-pressed="true"]{background:var(--acc);color:var(--on)}
+.date{position:relative;display:block;min-width:0}.date input{min-height:46px}
+.ph{display:none;position:absolute;left:11px;right:40px;top:50%;transform:translateY(-50%);color:var(--mut);font-weight:400;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+input::placeholder{color:var(--mut);font-weight:400}
+@supports selector(::-webkit-datetime-edit){
+.date input.empty:not(:focus)+.ph{display:block}
+.date input.empty:not(:focus)::-webkit-datetime-edit{opacity:0}}
+</style>
+</head>
+<body>
+<main>
+<div class="lang" role="group" aria-label="Language / భాష"><button type="button" data-l="en">English</button><button type="button" data-l="te" lang="te">తెలుగు</button></div>
+<h1 data-t="h">Compound Interest Calculator</h1>
+<p data-t="intro">Compounds yearly. 1 month = 30 days, 1 year = 360 days, plus 5 pending days for each full year (6 if it includes 29 February).</p>
+<form id="f">
+<label><span data-t="lp">Principal amount (₹)</span><input id="p" data-ph="php" placeholder="Enter amount, e.g. 150000" type="number" min="0" step="any"></label>
+<label><span data-t="lr">Interest (₹ per ₹100 per month)</span><input id="r" data-ph="phr" placeholder="Enter rate, e.g. 2" type="number" min="0" step="any"></label>
+<label><span data-t="la">From date</span><span class="date"><input id="a" type="date"><span class="ph" data-t="pha" aria-hidden="true">Select start date</span></span></label>
+<label><span data-t="lb">To date</span><span class="date"><input id="b" type="date"><span class="ph" data-t="phb" aria-hidden="true">Select end date</span></span></label>
+</form>
+<p id="hint" data-t="hint"></p>
+<p id="err" role="alert"></p>
+<div id="out" hidden>
+<div class="total"><span data-t="tp">Total payable</span><b id="tot"></b><span id="sum"></span></div>
+<h2 data-t="bk">Breakup</h2><p id="dur"></p>
+<div class="wrap"><table><thead><tr><th data-t="per">Period</th><th data-t="pr">Principal</th><th data-t="in">Interest</th><th data-t="am">Amount</th></tr></thead><tbody id="rows"></tbody></table></div>
+</div>
+</main>
+<script>
+// Adds calendar months, clamping to month end (31 Jan + 1 month = 28/29 Feb)
+function addMonths(d,n){const y=d.getUTCFullYear(),m=d.getUTCMonth()+n;
+ const last=new Date(Date.UTC(y,m+1,0)).getUTCDate();
+ return new Date(Date.UTC(y,m,Math.min(d.getUTCDate(),last)));}
+function calculate(principal,rate,from,to){
+ const a=new Date(from),b=new Date(to);
+ let n=0;while(addMonths(a,n+1)<=b)n++;
+ const years=Math.floor(n/12);
+ const calM=n%12,calD=Math.round((b-addMonths(a,n))/864e5);
+ // 360 charged per year; the rest of that year is pending (5, or 6 if it spans 29 Feb)
+ const extra=Math.round((addMonths(a,12*years)-a)/864e5)-360*years;
+ const pending=calD+extra;
+ const months=calM+Math.floor(pending/30),days=pending%30;
+ let p=principal;const rows=[];
+ const add=(label,interest,compound)=>{rows.push({label,principal:p,interest,amount:p+interest});if(compound)p+=interest;};
+ for(let i=1;i<=years;i++)add({k:'year',n:i},p*rate*12/100,true);
+ const m=p*rate/100;let simple=0;
+ const tail=(label,int)=>{rows.push({label,principal:p,interest:int,amount:p+simple+int});simple+=int;};
+ if(months)tail({k:'months',n:months},m*months);
+ if(days)tail({k:'days',n:days},m*days/30);
+ return {extra,years,months,days,calM,calD,rows,total:p+simple};
+}
+if(typeof document!=='undefined'){
+const T={
+en:{php:'Enter amount, e.g. 150000',phr:'Enter rate, e.g. 2',pha:'Select start date',phb:'Select end date',hint:'Fill in all four fields to see the total.',h:'Compound Interest Calculator',intro:'Compounds yearly. 1 month = 30 days, 1 year = 360 days, plus 5 pending days for each full year (6 if it includes 29 February).',lp:'Principal amount (₹)',lr:'Interest (₹ per ₹100 per month)',la:'From date',lb:'To date',tp:'Total payable',bk:'Breakup',per:'Period',pr:'Principal',in:'Interest',am:'Amount',
+e1:'Enter a principal amount above 0.',e2:'Enter an interest rate of 0 or more.',e3:'Choose both dates.',e4:'The To date must be on or after the From date.',e5:'Choose dates within 100 years of each other.',
+sum:(p,i)=>'Principal '+p+' + interest '+i,year:i=>'Year '+i+' (360 days)',months:n=>n+' month(s) × 30 days',days:n=>n+' day(s)',
+dur:c=>'Charged period: '+c.years+'Y '+c.months+'M '+c.days+'D'+(c.years?' (leftover '+c.calM+'M '+c.calD+'D, plus '+c.extra+' pending days)':'')},
+te:{php:'మొత్తం నమోదు చేయండి, ఉదా: 150000',phr:'వడ్డీ రేటు నమోదు చేయండి, ఉదా: 2',pha:'ప్రారంభ తేదీని ఎంచుకోండి',phb:'ముగింపు తేదీని ఎంచుకోండి',hint:'మొత్తాన్ని చూడటానికి నాలుగు వివరాలూ నమోదు చేయండి.',h:'చక్రవడ్డీ లెక్కింపు',intro:'వడ్డీ ఏడాదికి ఒకసారి అసలులో కలుస్తుంది. 1 నెల = 30 రోజులు, 1 సంవత్సరం = 360 రోజులు. ప్రతి పూర్తి సంవత్సరానికి 5 మిగులు రోజులు కలుస్తాయి (ఆ సంవత్సరంలో ఫిబ్రవరి 29 ఉంటే 6).',lp:'అసలు మొత్తం (₹)',lr:'వడ్డీ (నెలకు ₹100కి ₹)',la:'ప్రారంభ తేదీ',lb:'ముగింపు తేదీ',tp:'చెల్లించవలసిన మొత్తం',bk:'లెక్క వివరాలు',per:'కాలం',pr:'అసలు',in:'వడ్డీ',am:'మొత్తం',
+e1:'0 కంటే ఎక్కువ అసలు మొత్తాన్ని నమోదు చేయండి.',e2:'0 లేదా అంతకంటే ఎక్కువ వడ్డీ రేటును నమోదు చేయండి.',e3:'రెండు తేదీలను ఎంచుకోండి.',e4:'ముగింపు తేదీ ప్రారంభ తేదీకి ముందు ఉండకూడదు.',e5:'రెండు తేదీల మధ్య తేడా 100 సంవత్సరాలలోపు ఉండాలి.',
+sum:(p,i)=>'అసలు '+p+' + వడ్డీ '+i,year:i=>i+'వ సంవత్సరం (360 రోజులు)',months:n=>n+' నెల(లు) × 30 రోజులు',days:n=>n+' రోజు(లు)',
+dur:c=>'వడ్డీ లెక్కించిన కాలం: '+c.years+' సం. '+c.months+' నె. '+c.days+' రో.'+(c.years?' (మిగిలిన కాలం '+c.calM+' నె. '+c.calD+' రో., అదనంగా '+c.extra+' మిగులు రోజులు)':'')}
+};
+let lang='en';
+try{if(localStorage.getItem('lang')==='te')lang='te';}catch(_){}
+function setLang(l){lang=l;
+ document.querySelectorAll('[data-t]').forEach(x=>{x.textContent=T[l][x.dataset.t];x.lang=l;});
+ document.querySelectorAll('[data-l]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.l===l));
+ document.querySelectorAll('[data-ph]').forEach(x=>x.placeholder=T[l][x.dataset.ph]);
+ $('err').lang=l;$('out').lang=l;
+ try{localStorage.setItem('lang',l);}catch(_){}
+ show();}
+const $=id=>document.getElementById(id);
+const rs=x=>'₹'+x.toLocaleString('en-IN',{maximumFractionDigits:2});
+function show(){
+ const p=$('p').valueAsNumber,r=$('r').valueAsNumber,a=$('a').value,b=$('b').value;
+ const t=T[lang];
+ ['a','b'].forEach(i=>$(i).classList.toggle('empty',!$(i).value&&!$(i).validity.badInput));
+ const empty=['p','r','a','b'].some(i=>!$(i).value&&!$(i).validity.badInput);
+ $('hint').hidden=!empty;
+ if(empty){$('err').textContent='';$('out').hidden=true;return;}
+ let e='';
+ if(!(p>0))e=t.e1;else if(!(r>=0))e=t.e2;
+ else if(!a||!b)e=t.e3;else if(b<a)e=t.e4;
+ else if(new Date(b)-new Date(a)>100*366*864e5)e=t.e5;
+ $('err').textContent=e;$('out').hidden=!!e;if(e)return;
+ const c=calculate(p,r,a,b);
+ $('tot').textContent=rs(c.total);
+ $('sum').textContent=t.sum(rs(p),rs(c.total-p));
+ $('dur').textContent=t.dur(c);
+ $('rows').innerHTML=c.rows.map(x=>'<tr><td>'+t[x.label.k](x.label.n)+'</td><td>'+rs(x.principal)+'</td><td>'+rs(x.interest)+'</td><td>'+rs(x.amount)+'</td></tr>').join('');
+}
+$('f').addEventListener('input',show);$('f').addEventListener('submit',e=>e.preventDefault());
+document.querySelectorAll('[data-l]').forEach(x=>x.onclick=()=>setLang(x.dataset.l));
+setLang(lang);
+}
+</script>
+
+</body>
+</html>
